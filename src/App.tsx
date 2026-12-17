@@ -924,6 +924,24 @@ export default function App() {
     [player, playIndex],
   );
 
+  const moveInQueue = useCallback((track: Track, direction: -1 | 1) => {
+    const q = queueRef.current;
+    const from = q.findIndex((item) => item.id === track.id);
+    const to = from + direction;
+    if (from < 0 || to < 0 || to >= q.length) return;
+    const next = [...q];
+    [next[from], next[to]] = [next[to], next[from]];
+    const currentIndex = indexRef.current;
+    let nextIndex = currentIndex;
+    if (currentIndex === from) nextIndex = to;
+    else if (from < currentIndex && to >= currentIndex) nextIndex -= 1;
+    else if (from > currentIndex && to <= currentIndex) nextIndex += 1;
+    queueRef.current = next;
+    indexRef.current = nextIndex;
+    setQueue(next);
+    setIndex(nextIndex);
+  }, []);
+
   // ---- Offline downloads ----
   const downloadTrack = useCallback(
     async (track: Track) => {
@@ -1079,8 +1097,33 @@ export default function App() {
   useEffect(() => saveJson(STORAGE_KEYS.recent, recent), [recent]);
   useEffect(() => saveJson(STORAGE_KEYS.lyricsOverride, lyricsOverrides), [lyricsOverrides]);
   useEffect(() => {
-    saveJson(STORAGE_KEYS.player, { queue, index, volume, shuffle, repeat } satisfies StoredPlayer);
+    saveJson(STORAGE_KEYS.player, {
+      queue,
+      index,
+      volume,
+      shuffle,
+      repeat,
+      position: currentTimeRef.current,
+    } satisfies StoredPlayer);
   }, [queue, index, volume, shuffle, repeat]);
+
+  // Persist the playhead periodically. Browsers may suspend the page before React
+  // gets a final visibility/page lifecycle event, so pagehide is only a last chance.
+  const lastPositionSaveRef = useRef(0);
+  useEffect(() => {
+    if (!current || !Number.isFinite(currentTime)) return;
+    const now = Date.now();
+    if (now - lastPositionSaveRef.current < 5000) return;
+    lastPositionSaveRef.current = now;
+    saveJson(STORAGE_KEYS.player, {
+      queue: queueRef.current,
+      index: indexRef.current,
+      volume: volumeRef.current,
+      shuffle: shuffleRef.current,
+      repeat: repeatRef.current,
+      position: currentTime,
+    } satisfies StoredPlayer);
+  }, [current?.id, currentTime]);
 
   // ---- Keyboard shortcuts (Space, arrows, M) ----
   const actionsRef = useRef({ togglePlay, seekTo, toggleMute });
@@ -1135,10 +1178,15 @@ export default function App() {
       session.metadata = new MediaMetadata({
         title: current.title,
         artist: current.artist,
+        album:
+          lyrics.status !== 'idle' && lyrics.status !== 'loading' && lyrics.status !== 'none' &&
+          'albumName' in lyrics
+            ? lyrics.albumName
+            : undefined,
         artwork: [
           {
             src: current.localThumbnail ?? `https://i.ytimg.com/vi/${current.videoId}/hqdefault.jpg`,
-            sizes: '480x360',
+            sizes: '512x512',
           },
         ],
       });
@@ -1146,7 +1194,7 @@ export default function App() {
       session.metadata = null;
     }
     session.playbackState = isPlaying ? 'playing' : current ? 'paused' : 'none';
-  }, [current?.id, current?.title, current?.artist, current?.videoId, current?.localThumbnail, isPlaying]);
+  }, [current?.id, current?.title, current?.artist, current?.videoId, current?.localThumbnail, lyrics, isPlaying]);
 
   useEffect(() => {
     if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState || duration <= 0)
@@ -1255,6 +1303,7 @@ export default function App() {
     onDownload: (t: Track) => void downloadTrack(t),
     onRemoveDownload: (t: Track) => void removeDownload(t),
     onRemoveFromQueue: removeFromQueue,
+    onMoveInQueue: moveInQueue,
     onGoHome: () => setView('home'),
     onGoSearch: () => setView('search'),
   };

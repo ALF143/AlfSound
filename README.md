@@ -10,6 +10,8 @@ A red-and-black music web app built with **React + TypeScript + Vite**. Paste an
 
 Likes, history, queue, player settings and lyrics choices are stored in `localStorage`; downloads live in IndexedDB. No account is required.
 
+Playback lives in the top-level `App` component, so changing AlfSound views does not unmount the audio element. The queue, current track index, playhead, volume, shuffle and repeat settings are saved locally. After a reload, the queue and position are restored paused; press Play to resume because browsers require a user gesture before restarting audio. Media Session metadata and play, pause, previous, next and seek actions are exposed to supported browser and operating-system controls. Background playback works while the browser and device allow media playback; if the computer itself sleeps, the browser cannot keep audio running.
+
 ## Run it
 
 ```bash
@@ -37,7 +39,7 @@ route must also be available on the host; a static-only host cannot stream onlin
 
 | Feature | Implementation |
 | --- | --- |
-| Playback from a YouTube link / search | Official [YouTube IFrame Player API](https://developers.google.com/youtube/iframe_api_reference), hidden and used as the online audio engine. Links are parsed in `src/lib/youtube.ts`; title + channel are read via YouTube oEmbed. |
+| Playback from a YouTube link / search | The persistent root `<audio>` in `src/App.tsx` streams `/api/audio?id=…` and also plays downloaded blobs; the hidden official [YouTube IFrame Player API](https://developers.google.com/youtube/iframe_api_reference) is the fallback. Wire a different audio provider into `loadTrackIntoEngine` in `src/App.tsx`. Links are parsed in `src/lib/youtube.ts`; title + channel are read via YouTube oEmbed. |
 | Offline downloads | Tapping the download button calls the local `/api/audio?id=…` endpoint (`vite.config.ts`, backed by `@distube/ytdl-core`), which streams the best audio-only format. The browser saves the audio blob, metadata and cover image in IndexedDB (`src/lib/offline.ts`). Downloaded songs play through a hidden `<audio>` element using a blob URL, so they work with no connection. |
 | Offline app shell | `src/main.tsx` registers `/sw.js`. In production builds a small Vite plugin precaches the built HTML/JS/CSS (plus manifest and icon); in development a runtime-caching worker is served. When offline, the UI filters every view to downloaded songs only and shows an offline notice. |
 | Search tab | `vite.config.ts` adds a tiny server middleware (`/api/search`) that fetches YouTube's public search page server-side and reduces it to `{ videoId, title, author, duration, thumbnail, ... }`. No API key required. |

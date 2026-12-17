@@ -1,4 +1,6 @@
 import {
+  ArrowDown,
+  ArrowUp,
   Check,
   Download,
   Heart,
@@ -33,6 +35,7 @@ type Props = {
   onDownload: (track: Track) => void;
   onRemoveDownload: (track: Track) => void;
   onRemoveFromQueue: (index: number, track: Track) => void;
+  onMoveInQueue: (track: Track, direction: -1 | 1) => void;
   onGoHome: () => void;
   onGoSearch: () => void;
 };
@@ -69,6 +72,7 @@ export function TrackListView({
   onDownload,
   onRemoveDownload,
   onRemoveFromQueue,
+  onMoveInQueue,
   onGoHome,
   onGoSearch,
 }: Props) {
@@ -298,18 +302,38 @@ export function TrackListView({
                         </button>
                       )}
                       {kind === 'queue' && (
-                        <button
-                          className="icon-btn danger-hover"
-                          onClick={() => onRemoveFromQueue(i, t)}
-                          aria-label={`Remove ${t.title} from queue`}
-                          title="Remove from queue"
-                        >
-                          {i === tracks.length - 1 && tracks.length > 1 ? (
-                            <X size={18} />
-                          ) : (
-                            <Trash2 size={17} />
-                          )}
-                        </button>
+                        <>
+                          <button
+                            className="icon-btn"
+                            onClick={() => onMoveInQueue(t, -1)}
+                            disabled={i === 0}
+                            aria-label={`Move ${t.title} up in queue`}
+                            title="Move up"
+                          >
+                            <ArrowUp size={17} />
+                          </button>
+                          <button
+                            className="icon-btn"
+                            onClick={() => onMoveInQueue(t, 1)}
+                            disabled={i === tracks.length - 1}
+                            aria-label={`Move ${t.title} down in queue`}
+                            title="Move down"
+                          >
+                            <ArrowDown size={17} />
+                          </button>
+                          <button
+                            className="icon-btn danger-hover"
+                            onClick={() => onRemoveFromQueue(i, t)}
+                            aria-label={`Remove ${t.title} from queue`}
+                            title="Remove from queue"
+                          >
+                            {i === tracks.length - 1 && tracks.length > 1 ? (
+                              <X size={18} />
+                            ) : (
+                              <Trash2 size={17} />
+                            )}
+                          </button>
+                        </>
                       )}
                     </span>
                   </div>
