@@ -204,19 +204,203 @@ export function trackFromSearchResult(r: SearchResult): Track {
   };
 }
 
-export async function searchYouTube(query: string, signal?: AbortSignal): Promise<SearchResult[]> {
-  const res = await fetch(`/api/search?q=${encodeURIComponent(query)}&limit=24`, { signal });
-  let data: { items?: SearchResult[]; error?: string } | null = null;
-  try {
-    data = (await res.json()) as { items?: SearchResult[]; error?: string };
-  } catch {
-    data = null;
+const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+
+/** Public CORS-enabled YouTube front-ends used when no local /api backend exists
+ *  (for example on static hosting such as GitHub Pages). */
+const INVIDIOUS_INSTANCES = [
+  'https://invidious.f5.si',
+  'https://yt.chocolatemoo53.com',
+];
+const PIPED_INSTANCES = [
+  'https://api.piped.private.coffee',
+  'https://pipedapi.ducks.party',
+];
+
+type InvidiousItem = {
+  videoId?: string;
+  title?: string;
+  author?: string;
+  lengthSeconds?: number;
+  viewCount?: number;
+  publishedText?: string;
+  liveNow?: boolean;
+  videoThumbnails?: Array<{ url?: string; quality?: string }>;
+};
+
+type PipedItem = {
+  url?: string;
+  title?: string;
+  uploaderName?: string;
+  duration?: number;
+  views?: number;
+  uploadedDate?: string;
+  thumbnail?: string;
+  isLive?: boolean;
+  type?: string;
+};
+
+function durationLabel(seconds: number | null): string | null {
+  if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) return null;
+  const s = Math.floor(seconds);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  return h > 0
+    ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
+    : `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function viewsLabel(count: number | undefined | null): string | null {
+  if (typeof count !== 'number' || !Number.isFinite(count) || count <= 0) return null;
+  if (count >= 1e9) return `${(count / 1e9).toFixed(1).replace(/\.0$/, '')}B views`;
+  if (count >= 1e6) return `${(count / 1e6).toFixed(1).replace(/\.0$/, '')}M views`;
+  if (count >= 1e3) return `${(count / 1e3).toFixed(1).replace(/\.0$/, '')}K views`;
+  return `${count} views`;
+}
+
+function fromInvidious(list: InvidiousItem[]): SearchResult[] {
+  const out: SearchResult[] = [];
+  const seen = new Set<string>();
+  for (const it of list) {
+    if (!it || typeof it.videoId !== 'string' || !VIDEO_ID_RE.test(it.videoId)) continue;
+    if (it.liveNow || seen.has(it.videoId)) continue;
+    seen.add(it.videoId);
+    const duration =
+      typeof it.lengthSeconds === 'number' && it.lengthSeconds > 0 ? it.lengthSeconds : null;
+    const thumbs = Array.isArray(it.videoThumbnails) ? it.videoThumbnails : [];
+    const thumb =
+      thumbs.find((t) => t?.quality === 'high' || t?.quality === 'medium')?.url ??
+      thumbs[0]?.url ??
+      '';
+    out.push({
+      videoId: it.videoId,
+      title: it.title || 'Untitled',
+      author: it.author || '',
+      duration,
+      durationText: durationLabel(duration),
+      thumbnail: /^https?:\/\//.test(thumb)
+        ? thumb
+        : `https://i.ytimg.com/vi/${it.videoId}/mqdefault.jpg`,
+      views: viewsLabel(it.viewCount),
+      published: it.publishedText || null,
+    });
   }
-  if (!res.ok || !data) {
+  return out;
+}
+
+function fromPiped(items: PipedItem[]): SearchResult[] {
+  const out: SearchResult[] = [];
+  const seen = new Set<string>();
+  for (const it of items) {
+    if (!it || typeof it.url !== 'string') continue;
+    if (it.type && it.type !== 'video' && it.type !== 'stream') continue;
+    if (it.isLive) continue;
+    const match = /(?:[?&]v=|youtu\.be\/|\/watch\/|\/video\/)([A-Za-z0-9_-]{11})/.exec(it.url);
+    const id = match?.[1] ?? it.url.split('/').pop() ?? '';
+    if (!VIDEO_ID_RE.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    const duration =
+      typeof it.duration === 'number' && it.duration > 0 ? it.duration : null;
+    out.push({
+      videoId: id,
+      title: it.title || 'Untitled',
+      author: it.uploaderName || '',
+      duration,
+      durationText: durationLabel(duration),
+      thumbnail:
+        typeof it.thumbnail === 'string' && /^https?:\/\//.test(it.thumbnail)
+          ? it.thumbnail
+          : `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
+      views: viewsLabel(it.views),
+      published: it.uploadedDate || null,
+    });
+  }
+  return out;
+}
+
+async function fetchJson(
+  url: string,
+  signal: AbortSignal | undefined,
+  timeoutMs = 9000,
+): Promise<unknown> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
+  const forwardAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) {
+      window.clearTimeout(timeout);
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    signal.addEventListener('abort', forwardAbort, { once: true });
+  }
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } finally {
+    window.clearTimeout(timeout);
+    signal?.removeEventListener('abort', forwardAbort);
+  }
+}
+
+async function searchInvidious(
+  base: string,
+  query: string,
+  signal?: AbortSignal,
+): Promise<SearchResult[]> {
+  const url = `${base}/api/v1/search?q=${encodeURIComponent(query)}&type=video&page=1`;
+  const data = await fetchJson(url, signal);
+  if (!Array.isArray(data)) return [];
+  return fromInvidious(data as InvidiousItem[]);
+}
+
+async function searchPiped(
+  base: string,
+  query: string,
+  signal?: AbortSignal,
+): Promise<SearchResult[]> {
+  const url = `${base}/search?q=${encodeURIComponent(query)}&filter=videos`;
+  const data = await fetchJson(url, signal);
+  const items = (data as { items?: PipedItem[] } | null)?.items;
+  if (!Array.isArray(items)) return [];
+  return fromPiped(items);
+}
+
+export async function searchYouTube(query: string, signal?: AbortSignal): Promise<SearchResult[]> {
+  // 1) Local dev/preview endpoint (scrapes YouTube server-side).
+  try {
+    const res = await fetch(`/api/search?q=${encodeURIComponent(query)}&limit=24`, { signal });
+    if (res.ok) {
+      const data = (await res.json()) as { items?: SearchResult[] };
+      if (Array.isArray(data?.items)) return data.items.slice(0, 30);
+    }
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    // Static hosting or local endpoint unavailable — fall through to public mirrors.
+  }
+
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+  // 2) Public CORS-friendly mirrors, queried in parallel; the fastest non-empty reply wins.
+  const tasks: Array<Promise<SearchResult[]>> = [
+    ...INVIDIOUS_INSTANCES.map((base) => searchInvidious(base, query, signal)),
+    ...PIPED_INSTANCES.map((base) => searchPiped(base, query, signal)),
+  ].map(async (task) => {
+    const items = await task;
+    if (!items.length) throw new Error('No results');
+    return items.slice(0, 30);
+  });
+
+  try {
+    return await Promise.any(tasks);
+  } catch {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     throw new Error(
-      data?.error ||
-        'Search is unavailable. Run the app with "npm run dev" (or "npm run preview") so the local search endpoint is active.',
+      'Search is unavailable right now. Check your internet connection and try again in a moment.',
     );
   }
-  return data.items ?? [];
 }
