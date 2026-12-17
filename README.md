@@ -2,7 +2,7 @@
 
 A red-and-black music web app built with **React + TypeScript + Vite**. Paste any YouTube link (or search YouTube) and it:
 
-- Streams the song's audio through the **official YouTube IFrame player** (no API key needed)
+- Streams online audio through the app's audio player, with the YouTube embed as a fallback
 - Shows **real-time synced lyrics** that highlight, karaoke-fill and auto-scroll with playback
 - Lets you like songs, browse your queue / recently played, shuffle, repeat, seek and control volume
 - **Downloads songs for offline listening** (stored in IndexedDB on your device)
@@ -24,6 +24,11 @@ For a production build:
 npm run build
 npm run preview
 ```
+
+To open the development server from a phone on the same Wi-Fi, run `npm run dev:mobile` and open
+the network URL Vite prints. For iPhone Home Screen installation and system media controls, serve
+AlfSound from an HTTPS site in Safari, then use **Share → Add to Home Screen**. The `/api/audio`
+route must also be available on the host; a static-only host cannot stream online tracks.
 
 > Use `npm run dev` or `npm run preview` rather than opening `dist/index.html` directly: the
 > Search tab needs the small local `/api/search` endpoint that the Vite config provides.

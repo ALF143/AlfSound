@@ -6,8 +6,10 @@
   "description": "AlfSound — an offline-capable music web player that streams audio from YouTube links and shows real-time synced lyrics.",
   "scripts": {
     "dev": "vite",
+    "dev:mobile": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "preview:mobile": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
     "@distube/ytdl-core": "^5.2.3",
