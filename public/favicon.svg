@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="b" x1="252" y1="250" x2="772" y2="620" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff4d6d"/>
+      <stop offset=".55" stop-color="#ff2558"/>
+      <stop offset="1" stop-color="#e0185a"/>
+    </linearGradient>
+    <linearGradient id="c" x1="222" y1="520" x2="300" y2="692" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff8a3d"/>
+      <stop offset=".55" stop-color="#ff3b55"/>
+      <stop offset="1" stop-color="#ff1d6c"/>
+    </linearGradient>
+    <linearGradient id="s" x1="0" y1="520" x2="0" y2="700" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff8f3d"/>
+      <stop offset="1" stop-color="#ff2458"/>
+    </linearGradient>
+    <linearGradient id="a" x1="340" y1="362" x2="700" y2="800" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff8040"/>
+      <stop offset=".5" stop-color="#ff3355"/>
+      <stop offset="1" stop-color="#ff0a58"/>
+    </linearGradient>
+    <linearGradient id="w" x1="336" y1="570" x2="692" y2="720" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff5a3d"/>
+      <stop offset=".5" stop-color="#ff2a58"/>
+      <stop offset="1" stop-color="#ff1466"/>
+    </linearGradient>
+  </defs>
+  <path d="M286 546C294 388 388 292 512 292C636 292 730 388 738 546" stroke="#3b1a45" stroke-width="34" stroke-linecap="round"/>
+  <path d="M252 570C252 360 370 250 512 250C654 250 772 360 772 570" stroke="url(#b)" stroke-width="38" stroke-linecap="round"/>
+  <g fill="url(#s)">
+    <rect x="108" y="588" width="18" height="54" rx="9"/>
+    <rect x="134" y="548" width="18" height="108" rx="9"/>
+    <rect x="162" y="521" width="20" height="152" rx="10"/>
+    <rect x="192" y="556" width="18" height="94" rx="9"/>
+  </g>
+  <g fill="url(#s)" transform="translate(1024 0) scale(-1 1)">
+    <rect x="108" y="588" width="18" height="54" rx="9"/>
+    <rect x="134" y="548" width="18" height="108" rx="9"/>
+    <rect x="162" y="521" width="20" height="152" rx="10"/>
+    <rect x="192" y="556" width="18" height="94" rx="9"/>
+  </g>
+  <rect x="222" y="520" width="70" height="172" rx="35" fill="url(#c)"/>
+  <rect x="284" y="500" width="42" height="198" rx="21" fill="#3b1a45"/>
+  <rect x="222" y="520" width="70" height="172" rx="35" fill="url(#c)" transform="translate(1024 0) scale(-1 1)"/>
+  <rect x="284" y="500" width="42" height="198" rx="21" fill="#3b1a45" transform="translate(1024 0) scale(-1 1)"/>
+  <path d="M468 362L556 362L724 788L636 788L512 508L388 788L300 788Z" fill="url(#a)"/>
+  <path d="M336 648C362 648 372 656 388 636C400 620 414 612 428 630C440 646 448 662 462 644C476 624 486 570 504 570C522 570 532 640 548 690C556 716 564 726 572 700C582 668 594 592 612 592C628 592 638 636 654 644C666 650 678 648 692 638" stroke="#08060c" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M336 648C362 648 372 656 388 636C400 620 414 612 428 630C440 646 448 662 462 644C476 624 486 570 504 570C522 570 532 640 548 690C556 716 564 726 572 700C582 668 594 592 612 592C628 592 638 636 654 644C666 650 678 648 692 638" stroke="url(#w)" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M336 648C362 648 372 656 388 636C400 620 414 612 428 630C440 646 448 662 462 644C476 624 486 570 504 570C522 570 532 640 548 690C556 716 564 726 572 700C582 668 594 592 612 592C628 592 638 636 654 644C666 650 678 648 692 638" stroke="#08060c" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
