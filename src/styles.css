@@ -2611,13 +2611,15 @@ p {
   }
 
   .npfs-body {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
     gap: 12px;
-    overflow-y: auto;
+    overflow: hidden;
   }
 
   .npfs-side {
+    order: 2;
+    flex: 0 0 auto;
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas:
@@ -2658,7 +2660,67 @@ p {
   }
 
   .npfs-lyrics-wrap {
-    min-height: 46vh;
+    order: 1;
+    flex: 1 1 0;
+    min-height: 0;
+    padding: 12px 12px 4px;
+  }
+}
+
+@media (max-width: 640px) {
+  .np-fullscreen {
+    padding: max(8px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom));
+  }
+
+  .npfs-head {
+    padding-bottom: 8px;
+  }
+
+  .npfs-body {
+    gap: 8px;
+  }
+
+  .npfs-side {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'art meta transport'
+      'seek seek seek'
+      'vocal vocal vocal';
+    gap: 8px 10px;
+    padding: 9px;
+  }
+
+  .npfs-art {
+    width: 44px;
+    max-width: 44px;
+    border-radius: 7px;
+  }
+
+  .npfs-transport {
+    gap: 4px;
+  }
+
+  .npfs-transport .icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .npfs-play {
+    width: 40px;
+    height: 40px;
+  }
+
+  .npfs-vocal {
+    padding: 8px 10px;
+  }
+
+  .npfs-vocal-hint,
+  .npfs-vocal-scale {
+    display: none;
+  }
+
+  .npfs-vocal-head {
+    margin-bottom: 7px;
   }
 }
 
