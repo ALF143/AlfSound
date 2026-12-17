@@ -50,7 +50,6 @@ export default function App() {
     typeof stored.volume === 'number' ? clamp(stored.volume, 0, 1) : 0.8,
   );
   const [muted, setMuted] = useState(false);
-  const [vocalReduction, setVocalReduction] = useState(0);
   const [shuffle, setShuffle] = useState(Boolean(stored.shuffle));
   const [repeat, setRepeat] = useState<RepeatMode>(
     stored.repeat === 'all' || stored.repeat === 'one' ? stored.repeat : 'off',
@@ -65,7 +64,6 @@ export default function App() {
   const [offlineMeta, setOfflineMeta] = useState<Record<string, OfflineTrackMeta>>({});
   const [offlineLoaded, setOfflineLoaded] = useState(false);
   const [downloading, setDownloading] = useState<Record<string, number>>({});
-  const [localEngineVideoId, setLocalEngineVideoId] = useState<string | null>(null);
 
   const [view, setView] = useState<View>('home');
   const [searchSeed, setSearchSeed] = useState<{ query: string; ts: number } | null>(null);
@@ -79,12 +77,12 @@ export default function App() {
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const toastTimer = useRef<number | null>(null);
 
-  const current = queue[index] ?? null;
+  const current: Track | null = queue[index] ?? null;
 
   // ---- Refs that always hold the latest state (used by player event handlers) ----
   const queueRef = useRef(queue);
   const indexRef = useRef(index);
-  const currentRef = useRef(current);
+  const currentRef = useRef<Track | null>(current);
   const isPlayingRef = useRef(isPlaying);
   const durationRef = useRef(duration);
   const repeatRef = useRef(repeat);
@@ -99,14 +97,13 @@ export default function App() {
   const localVideoIdRef = useRef<string | null>(null);
   const localUrlRef = useRef<string | null>(null);
   const localObjectUrlsRef = useRef<Map<string, string>>(new Map());
-  const vocalGraphRef = useRef<{
-    ctx: AudioContext;
-    vocalCut: GainNode;
-  } | null>(null);
   const loadTokenRef = useRef(0);
   const volumeRef = useRef(volume);
   const mutedRef = useRef(muted);
-  const vocalReductionRef = useRef(vocalReduction);
+  const currentTimeRef = useRef(currentTime);
+  const seekingUiRef = useRef(false);
+  const seekHoldRef = useRef<{ videoId: string; target: number; until: number } | null>(null);
+  const pendingAudioSeekRef = useRef<{ videoId: string; time: number } | null>(null);
   queueRef.current = queue;
   indexRef.current = index;
   currentRef.current = current;
@@ -121,7 +118,26 @@ export default function App() {
   downloadingRef.current = downloading;
   volumeRef.current = volume;
   mutedRef.current = muted;
-  vocalReductionRef.current = vocalReduction;
+  currentTimeRef.current = currentTime;
+
+  const syncEngineTime = useCallback((time: number, isAudioSeeking = false) => {
+    if (seekingUiRef.current || isAudioSeeking) return;
+    const activeVideoId = currentRef.current?.videoId;
+    if (!activeVideoId) return;
+    if (pendingAudioSeekRef.current?.videoId === activeVideoId) return;
+    const hold = seekHoldRef.current;
+    if (hold) {
+      if (hold.videoId !== activeVideoId || performance.now() >= hold.until) {
+        seekHoldRef.current = null;
+      } else if (Math.abs(time - hold.target) <= 1.25) {
+        seekHoldRef.current = null;
+      } else {
+        return;
+      }
+    }
+    currentTimeRef.current = time;
+    setCurrentTime((prev) => (Math.abs(prev - time) >= 0.04 ? time : prev));
+  }, []);
 
   const showToast = useCallback((text: string) => {
     setToast({ id: Date.now(), text });
@@ -185,109 +201,12 @@ export default function App() {
     };
   }, [showToast]);
 
-  // ---- Vocal remover: stereo-preserving mid/side center-vocal elimination ----
-  // Left/Right are decomposed into Mid = (L+R)/2 and Side = (L-R)/2. Center-panned
-  // vocals live in Mid; at 100% (Instrumental) everything in Mid above the bass
-  // region is removed while Side (panned/stereo instruments) and the bass stay.
-  // Rebuilt as L' = Mid' + Side, R' = Mid' - Side. At 0% the original stereo track
-  // is reconstructed exactly.
-  useEffect(() => {
-    const a = clamp(vocalReduction, 0, 1);
-    let graph = vocalGraphRef.current;
-
-    if (!graph) {
-      if (a <= 0.001) return;
-      const el = audioElRef.current;
-      const Ctor =
-        window.AudioContext ??
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!el || !Ctor) return;
-      try {
-        const ctx = new Ctor();
-        const source = ctx.createMediaElementSource(el);
-        const splitter = ctx.createChannelSplitter(2);
-        const merger = ctx.createChannelMerger(2);
-        const makeMonoSum = () => {
-          const node = ctx.createGain();
-          node.channelCount = 1;
-          node.channelCountMode = 'explicit';
-          node.channelInterpretation = 'speakers';
-          return node;
-        };
-
-        // Mid = (L + R) / 2
-        const lMid = ctx.createGain();
-        const rMid = ctx.createGain();
-        lMid.gain.value = 0.5;
-        rMid.gain.value = 0.5;
-        const mid = makeMonoSum();
-
-        // Side = (L - R) / 2
-        const lSide = ctx.createGain();
-        const rSide = ctx.createGain();
-        lSide.gain.value = 0.5;
-        rSide.gain.value = -0.5;
-        const side = makeMonoSum();
-
-        source.connect(splitter);
-        splitter.connect(lMid, 0);
-        splitter.connect(rMid, 1);
-        lMid.connect(mid);
-        rMid.connect(mid);
-        splitter.connect(lSide, 0);
-        splitter.connect(rSide, 1);
-        lSide.connect(side);
-        rSide.connect(side);
-
-        // Mid' = Mid − a × (Mid above the bass region). A steep high-pass isolates
-        // the center vocal range (everything above ~120 Hz); at 100% the whole vocal
-        // band in Mid is removed while bass and Side (stereo instruments) remain.
-        const midOut = makeMonoSum();
-        mid.connect(midOut);
-        const hp1 = ctx.createBiquadFilter();
-        hp1.type = 'highpass';
-        hp1.frequency.value = 120;
-        hp1.Q.value = 0.707;
-        const hp2 = ctx.createBiquadFilter();
-        hp2.type = 'highpass';
-        hp2.frequency.value = 120;
-        hp2.Q.value = 0.707;
-        const vocalCut = ctx.createGain();
-        vocalCut.gain.value = 0;
-        mid.connect(hp1);
-        hp1.connect(hp2);
-        hp2.connect(vocalCut);
-        vocalCut.connect(midOut);
-
-        // Rebuild stereo: L' = Mid' + Side, R' = Mid' − Side
-        const negSide = ctx.createGain();
-        negSide.gain.value = -1;
-        midOut.connect(merger, 0, 0);
-        midOut.connect(merger, 0, 1);
-        side.connect(merger, 0, 0);
-        side.connect(negSide);
-        negSide.connect(merger, 0, 1);
-        merger.connect(ctx.destination);
-
-        graph = { ctx, vocalCut };
-        vocalGraphRef.current = graph;
-      } catch {
-        return;
-      }
-    }
-
-    const { ctx, vocalCut } = graph;
-    if (a > 0.001 && ctx.state === 'suspended') void ctx.resume();
-    const now = ctx.currentTime;
-    vocalCut.gain.setTargetAtTime(-a, now, 0.04);
-  }, [vocalReduction]);
-
   // ---- Playback engine: YouTube IFrame when online + local <audio> for downloads ----
   const endedRef = useRef<() => void>(() => {});
   const errorRef = useRef<(code: number) => void>(() => {});
   const stateRef = useRef<(state: number) => void>(() => {});
 
-  const { ready: playerReady, api: ytPlayer } = useYouTubePlayer({
+  const { api: ytPlayer } = useYouTubePlayer({
     onEnded: () => endedRef.current(),
     onError: (code) => errorRef.current(code),
     onStateChange: (state) => stateRef.current(state),
@@ -299,6 +218,16 @@ export default function App() {
     async (track: Track, autoplay: boolean, startAt?: number) => {
       const token = ++loadTokenRef.current;
       const ytApi = ytPlayerRef.current;
+      audioElRef.current?.pause();
+      localVideoIdRef.current = null;
+      if (startAt && startAt > 0) {
+        pendingAudioSeekRef.current = { videoId: track.videoId, time: startAt };
+        seekHoldRef.current = {
+          videoId: track.videoId,
+          target: startAt,
+          until: performance.now() + 2500,
+        };
+      }
       const meta = offlineMetaRef.current[track.id];
 
       if (meta) {
@@ -314,28 +243,24 @@ export default function App() {
             }
             engineModeRef.current = 'local';
             localVideoIdRef.current = track.videoId;
-            setLocalEngineVideoId(track.videoId);
-            const applyStart = () => {
-              if (startAt && startAt > 0) {
-                try {
-                  el.currentTime = startAt;
-                } catch {
-                  // ignore
-                }
-              }
-            };
             if (localUrlRef.current !== url) {
               el.src = url;
               localUrlRef.current = url;
-              if (startAt && startAt > 0) {
-                el.addEventListener('loadedmetadata', applyStart, { once: true });
-              }
               el.load();
             } else {
-              try {
-                el.currentTime = startAt && startAt > 0 ? startAt : 0;
-              } catch {
-                // ignore
+              const pendingSeek =
+                pendingAudioSeekRef.current?.videoId === track.videoId
+                  ? pendingAudioSeekRef.current.time
+                  : startAt && startAt > 0
+                    ? startAt
+                    : 0;
+              if (el.readyState >= 1) {
+                pendingAudioSeekRef.current = null;
+                try {
+                  el.currentTime = pendingSeek;
+                } catch {
+                  // ignore
+                }
               }
             }
             el.volume = volumeRef.current;
@@ -358,7 +283,6 @@ export default function App() {
       if (!isOnlineRef.current) {
         engineModeRef.current = 'local';
         localVideoIdRef.current = null;
-        setLocalEngineVideoId(null);
         audioElRef.current?.pause();
         try {
           ytApi.pause();
@@ -370,52 +294,47 @@ export default function App() {
         return;
       }
 
-      // Online + vocal remover engaged: play through our same-origin audio stream so
-      // Web Audio can process it (the YouTube iframe cannot be routed into Web Audio).
-      const streamEl = audioElRef.current;
-      if (vocalReductionRef.current > 0.001 && streamEl) {
-        try {
-          ytApi.pause();
-        } catch {
-          // ignore
-        }
-        engineModeRef.current = 'stream';
-        localVideoIdRef.current = track.videoId;
-        setLocalEngineVideoId(track.videoId);
-        localUrlRef.current = null;
-        streamEl.src = `/api/audio?id=${encodeURIComponent(track.videoId)}`;
-        if (startAt && startAt > 0) {
-          streamEl.addEventListener(
-            'loadedmetadata',
-            () => {
-              try {
-                streamEl.currentTime = startAt;
-              } catch {
-                // ignore
-              }
-            },
-            { once: true },
-          );
-        }
-        streamEl.load();
-        streamEl.volume = volumeRef.current;
-        streamEl.muted = mutedRef.current;
-        if (autoplay) {
-          streamEl.play().catch(() => {
-            setIsPlaying(false);
-            showToast('Could not stream this song for vocal removal.');
-          });
-        } else {
-          streamEl.pause();
-        }
+      const el = audioElRef.current;
+      if (!el) {
+        const resumeAt =
+          pendingAudioSeekRef.current?.videoId === track.videoId
+            ? pendingAudioSeekRef.current.time
+            : (startAt ?? 0);
+        pendingAudioSeekRef.current = null;
+        engineModeRef.current = 'yt';
+        localVideoIdRef.current = null;
+        ytApi.load(track.videoId, autoplay, resumeAt);
         return;
       }
 
-      engineModeRef.current = 'yt';
-      localVideoIdRef.current = null;
-      setLocalEngineVideoId(null);
-      audioElRef.current?.pause();
-      ytApi.load(track.videoId, autoplay);
+      try {
+        ytApi.pause();
+      } catch {
+        // ignore
+      }
+      engineModeRef.current = 'stream';
+      localVideoIdRef.current = track.videoId;
+      localUrlRef.current = null;
+      el.src = `/api/audio?id=${encodeURIComponent(track.videoId)}`;
+      el.load();
+      el.volume = volumeRef.current;
+      el.muted = mutedRef.current;
+      if (autoplay) {
+        el.play().catch(() => {
+          // A browser may reject the direct audio stream; fall back to the YouTube embed.
+          const resumeAt =
+            pendingAudioSeekRef.current?.videoId === track.videoId
+              ? pendingAudioSeekRef.current.time
+              : currentTimeRef.current;
+          pendingAudioSeekRef.current = null;
+          engineModeRef.current = 'yt';
+          localVideoIdRef.current = null;
+          localUrlRef.current = null;
+          ytApi.load(track.videoId, true, resumeAt);
+        });
+      } else {
+        el.pause();
+      }
     },
     [showToast],
   );
@@ -436,17 +355,22 @@ export default function App() {
         else ytPlayerRef.current.pause();
       },
       seek: (seconds: number) => {
+        const target = Math.max(0, seconds);
         if (engineModeRef.current !== 'yt') {
           const el = audioElRef.current;
-          if (el) {
+          if (el && el.readyState >= 1) {
+            pendingAudioSeekRef.current = null;
             try {
-              el.currentTime = seconds;
+              el.currentTime = target;
             } catch {
               // ignore
             }
+          } else if (currentRef.current) {
+            pendingAudioSeekRef.current = { videoId: currentRef.current.videoId, time: target };
           }
         } else {
-          ytPlayerRef.current.seek(seconds);
+          pendingAudioSeekRef.current = null;
+          ytPlayerRef.current.seek(target);
         }
       },
       setVolume: (v: number) => {
@@ -483,19 +407,6 @@ export default function App() {
     [],
   );
 
-  // Engaging the vocal remover while streaming through YouTube switches playback to
-  // the same-origin audio stream (keeping the current position) so Web Audio can work.
-  useEffect(() => {
-    if (vocalReduction <= 0.001) return;
-    if (!isOnlineRef.current) return;
-    const t = currentRef.current;
-    if (!t) return;
-    if (engineModeRef.current === 'yt') {
-      const pos = player.getTime();
-      void loadTrackIntoEngine(t, isPlayingRef.current, pos);
-    }
-  }, [vocalReduction, player, loadTrackIntoEngine]);
-
   // ---- Core playback actions ----
   const addRecent = useCallback((track: Track) => {
     setRecent((prev) => [track, ...prev.filter((t) => t.id !== track.id)].slice(0, 40));
@@ -505,9 +416,17 @@ export default function App() {
     (list: Track[], idx: number) => {
       const t = list[idx];
       if (!t) return;
+      const nextDuration = t.duration ?? 0;
+      currentRef.current = t;
+      durationRef.current = nextDuration;
+      currentTimeRef.current = 0;
+      isPlayingRef.current = true;
+      seekingUiRef.current = false;
+      seekHoldRef.current = null;
+      pendingAudioSeekRef.current = null;
       setQueue(list);
       setIndex(idx);
-      setDuration(t.duration ?? 0);
+      setDuration(nextDuration);
       setCurrentTime(0);
       setIsPlaying(true);
       void loadTrackIntoEngine(t, true);
@@ -544,11 +463,28 @@ export default function App() {
     [playIndex],
   );
 
+  const previewSeek = useCallback((seconds: number) => {
+    seekingUiRef.current = true;
+    const d = durationRef.current;
+    const target = clamp(seconds, 0, d > 0 ? d : Math.max(0, seconds));
+    currentTimeRef.current = target;
+    setCurrentTime(target);
+  }, []);
+
   const seekTo = useCallback(
     (seconds: number) => {
+      seekingUiRef.current = false;
       const d = durationRef.current;
       const target = clamp(seconds, 0, d > 0 ? d : Math.max(0, seconds));
+      if (currentRef.current) {
+        seekHoldRef.current = {
+          videoId: currentRef.current.videoId,
+          target,
+          until: performance.now() + 2500,
+        };
+      }
       player.seek(target);
+      currentTimeRef.current = target;
       setCurrentTime(target);
     },
     [player],
@@ -566,20 +502,25 @@ export default function App() {
       return;
     }
     if (player.getVideoId() !== t.videoId) {
-      setDuration(t.duration ?? 0);
+      const nextDuration = t.duration ?? 0;
+      durationRef.current = nextDuration;
+      currentTimeRef.current = 0;
+      seekingUiRef.current = false;
+      seekHoldRef.current = null;
+      pendingAudioSeekRef.current = null;
+      setDuration(nextDuration);
       setCurrentTime(0);
       void loadTrackIntoEngine(t, true);
     } else {
       const d = durationRef.current;
       if (d > 0 && player.getTime() >= d - 0.3) {
-        player.seek(0);
-        setCurrentTime(0);
+        seekTo(0);
       }
       player.play();
     }
     setIsPlaying(true);
     addRecent(t);
-  }, [player, loadTrackIntoEngine, showToast, addRecent]);
+  }, [player, loadTrackIntoEngine, showToast, addRecent, seekTo]);
 
   const computeNextIndex = useCallback((auto: boolean): number | null => {
     const q = queueRef.current;
@@ -609,25 +550,22 @@ export default function App() {
     const q = queueRef.current;
     if (!q.length) return;
     if (player.getTime() > 3 || q.length === 1) {
-      player.seek(0);
-      setCurrentTime(0);
+      seekTo(0);
       return;
     }
     const i = indexRef.current;
     if (i > 0) playIndex(q, i - 1);
     else if (repeatRef.current === 'all') playIndex(q, q.length - 1);
     else {
-      player.seek(0);
-      setCurrentTime(0);
+      seekTo(0);
     }
-  }, [player, playIndex]);
+  }, [player, playIndex, seekTo]);
 
   endedRef.current = () => {
     const t = currentRef.current;
     if (!t) return;
     if (repeatRef.current === 'one') {
-      player.seek(0);
-      setCurrentTime(0);
+      seekTo(0);
       player.play();
       setIsPlaying(true);
       return;
@@ -636,6 +574,10 @@ export default function App() {
     if (n !== null) {
       playIndex(queueRef.current, n);
     } else {
+      seekingUiRef.current = false;
+      seekHoldRef.current = null;
+      pendingAudioSeekRef.current = null;
+      currentTimeRef.current = 0;
       setIsPlaying(false);
       setCurrentTime(0);
     }
@@ -667,12 +609,10 @@ export default function App() {
     if (!offlineLoaded) return;
     const t = currentRef.current;
     if (!t) return;
-    const isLocal = Boolean(offlineMetaRef.current[t.id]);
-    if (!isLocal && !playerReady) return;
     if (player.getVideoId() !== t.videoId) {
       void loadTrackIntoEngine(t, false);
     }
-  }, [offlineLoaded, playerReady, player, loadTrackIntoEngine]);
+  }, [offlineLoaded, player, loadTrackIntoEngine]);
 
   // Apply volume / mute to whichever engine is active.
   useEffect(() => {
@@ -690,16 +630,21 @@ export default function App() {
       last = ts;
       if (!isPlayingRef.current || !currentRef.current) return;
       if (!player.getVideoId()) return;
-      const t = player.getTime();
-      setCurrentTime((prev) => (Math.abs(prev - t) >= 0.04 ? t : prev));
+      if (engineModeRef.current !== 'yt') {
+        if (localVideoIdRef.current !== currentRef.current.videoId) return;
+        syncEngineTime(player.getTime(), Boolean(audioElRef.current?.seeking));
+      } else {
+        syncEngineTime(player.getTime(), false);
+      }
       const d = player.getDuration();
       if (d > 0 && Math.abs(d - durationRef.current) > 0.6) {
+        durationRef.current = d;
         setDuration(d);
       }
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [player]);
+  }, [player, syncEngineTime]);
 
   // ---- Lyrics: fetch whenever the current track changes (or user retries) ----
   const currentId = current?.id ?? null;
@@ -793,6 +738,12 @@ export default function App() {
       if (i === indexRef.current) {
         if (q.length <= 1) {
           player.pause();
+          seekingUiRef.current = false;
+          seekHoldRef.current = null;
+          pendingAudioSeekRef.current = null;
+          currentRef.current = null;
+          currentTimeRef.current = 0;
+          durationRef.current = 0;
           setQueue([]);
           setIndex(0);
           setIsPlaying(false);
@@ -883,8 +834,8 @@ export default function App() {
         setOfflineMeta((prev) => ({ ...prev, [track.id]: meta }));
         showToast(`\u201c${track.title}\u201d is ready offline`);
 
-        // If this song is playing through YouTube right now, switch to the local
-        // copy so playback continues offline and the vocal remover can process it.
+        // If this song is playing through YouTube right now, switch to the local copy
+        // so playback can continue offline.
         const cur = currentRef.current;
         if (cur && cur.id === track.id) {
           const wasPlaying = isPlayingRef.current;
@@ -914,7 +865,6 @@ export default function App() {
         engineModeRef.current = 'yt';
         localVideoIdRef.current = null;
         localUrlRef.current = null;
-        setLocalEngineVideoId(null);
         setIsPlaying(false);
       }
       try {
@@ -973,6 +923,80 @@ export default function App() {
   // ---- Keyboard shortcuts (Space, arrows, M) ----
   const actionsRef = useRef({ togglePlay, seekTo, toggleMute });
   actionsRef.current = { togglePlay, seekTo, toggleMute };
+
+  useEffect(() => {
+    if (!('mediaSession' in navigator)) return;
+    const session = navigator.mediaSession;
+    const bind = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+      try {
+        session.setActionHandler(action, handler);
+      } catch {
+        // Ignore media actions that this browser does not support.
+      }
+    };
+
+    bind('play', () => {
+      if (!isPlayingRef.current) actionsRef.current.togglePlay();
+    });
+    bind('pause', () => {
+      if (isPlayingRef.current) actionsRef.current.togglePlay();
+    });
+    bind('previoustrack', () => prevTrack());
+    bind('nexttrack', () => nextTrack());
+    bind('seekbackward', (details) =>
+      actionsRef.current.seekTo(player.getTime() - (details.seekOffset ?? 10)),
+    );
+    bind('seekforward', (details) =>
+      actionsRef.current.seekTo(player.getTime() + (details.seekOffset ?? 10)),
+    );
+    bind('seekto', (details) => {
+      if (typeof details.seekTime === 'number') actionsRef.current.seekTo(details.seekTime);
+    });
+
+    return () => {
+      bind('play', null);
+      bind('pause', null);
+      bind('previoustrack', null);
+      bind('nexttrack', null);
+      bind('seekbackward', null);
+      bind('seekforward', null);
+      bind('seekto', null);
+    };
+  }, [nextTrack, player, prevTrack]);
+
+  useEffect(() => {
+    if (!('mediaSession' in navigator)) return;
+    const session = navigator.mediaSession;
+    if (current && typeof MediaMetadata !== 'undefined') {
+      session.metadata = new MediaMetadata({
+        title: current.title,
+        artist: current.artist,
+        artwork: [
+          {
+            src: current.localThumbnail ?? `https://i.ytimg.com/vi/${current.videoId}/hqdefault.jpg`,
+            sizes: '480x360',
+          },
+        ],
+      });
+    } else {
+      session.metadata = null;
+    }
+    session.playbackState = isPlaying ? 'playing' : current ? 'paused' : 'none';
+  }, [current?.id, current?.title, current?.artist, current?.videoId, current?.localThumbnail, isPlaying]);
+
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState || duration <= 0)
+      return;
+    try {
+      navigator.mediaSession.setPositionState({
+        duration,
+        playbackRate: 1,
+        position: clamp(currentTime, 0, duration),
+      });
+    } catch {
+      // Ignore invalid or unavailable position updates.
+    }
+  }, [currentTime, duration]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
@@ -1079,7 +1103,6 @@ export default function App() {
         likedCount={isOnline ? liked.length : visibleLiked.length}
         recentCount={isOnline ? recent.length : visibleRecent.length}
         queueCount={isOnline ? queue.length : visibleQueue.length}
-        downloadsCount={offlineList.length}
         offline={!isOnline}
       />
 
@@ -1111,9 +1134,6 @@ export default function App() {
         {view === 'liked' && <TrackListView kind="liked" tracks={visibleLiked} {...listActions} />}
         {view === 'recent' && <TrackListView kind="recent" tracks={visibleRecent} {...listActions} />}
         {view === 'queue' && <TrackListView kind="queue" tracks={visibleQueue} {...listActions} />}
-        {view === 'downloads' && (
-          <TrackListView kind="downloads" tracks={offlineTracks} {...listActions} />
-        )}
       </main>
 
       <NowPlaying
@@ -1124,11 +1144,6 @@ export default function App() {
         isPlaying={isPlaying}
         liked={currentLiked}
         isOpen={asideOpen}
-        vocalReduction={vocalReduction}
-        vocalSupported={Boolean(
-          current && (isOnline || localEngineVideoId === current.videoId),
-        )}
-        onVocalChange={setVocalReduction}
         onTogglePlay={togglePlay}
         onNext={nextTrack}
         onPrev={prevTrack}
@@ -1160,6 +1175,7 @@ export default function App() {
         onNext={nextTrack}
         onPrev={prevTrack}
         onSeek={seekTo}
+        onSeekPreview={previewSeek}
         onVolumeChange={changeVolume}
         onToggleMute={toggleMute}
         onToggleShuffle={() => setShuffle((s) => !s)}
@@ -1169,31 +1185,89 @@ export default function App() {
         onOpenQueue={() => setView('queue')}
       />
 
-      {/* Hidden YouTube IFrame player — the online audio engine */}
+      {/* Hidden YouTube IFrame player used when direct audio streaming is unavailable */}
       <div className="yt-hidden" aria-hidden="true">
         <div id={YT_PLAYER_HOST_ID} />
       </div>
 
-      {/* Local audio element used for downloaded songs (plays with no connection) */}
+      {/* Audio element streams online tracks and plays downloaded tracks offline. */}
       <audio
         ref={audioElRef}
         preload="auto"
         onEnded={() => endedRef.current()}
+        onPlay={() => {
+          if (engineModeRef.current !== 'yt') setIsPlaying(true);
+        }}
+        onPause={(event) => {
+          if (engineModeRef.current !== 'yt' && event.currentTarget.paused) setIsPlaying(false);
+        }}
+        onLoadedMetadata={(event) => {
+          if (engineModeRef.current === 'yt') return;
+          const el = event.currentTarget;
+          if (!localVideoIdRef.current || localVideoIdRef.current !== currentRef.current?.videoId) {
+            return;
+          }
+          if (Number.isFinite(el.duration) && el.duration > 0) {
+            durationRef.current = el.duration;
+            setDuration(el.duration);
+          }
+          const pending = pendingAudioSeekRef.current;
+          if (pending && pending.videoId === localVideoIdRef.current) {
+            pendingAudioSeekRef.current = null;
+            try {
+              el.currentTime = pending.time;
+            } catch {
+              // ignore
+            }
+          }
+        }}
+        onDurationChange={(event) => {
+          if (engineModeRef.current === 'yt') return;
+          const el = event.currentTarget;
+          if (!localVideoIdRef.current || localVideoIdRef.current !== currentRef.current?.videoId) {
+            return;
+          }
+          if (Number.isFinite(el.duration) && el.duration > 0) {
+            durationRef.current = el.duration;
+            setDuration(el.duration);
+          }
+        }}
+        onSeeked={(event) => {
+          if (engineModeRef.current === 'yt') return;
+          const el = event.currentTarget;
+          if (!localVideoIdRef.current || localVideoIdRef.current !== currentRef.current?.videoId) {
+            return;
+          }
+          syncEngineTime(el.currentTime, false);
+        }}
+        onTimeUpdate={(event) => {
+          if (engineModeRef.current === 'yt') return;
+          const el = event.currentTarget;
+          if (!localVideoIdRef.current || localVideoIdRef.current !== currentRef.current?.videoId) {
+            return;
+          }
+          syncEngineTime(el.currentTime, el.seeking);
+          if (Number.isFinite(el.duration) && el.duration > 0) {
+            durationRef.current = el.duration;
+            setDuration(el.duration);
+          }
+        }}
         onError={() => {
           const mode = engineModeRef.current;
           if (mode === 'stream' && localVideoIdRef.current && isOnlineRef.current) {
-            // Stream failed — fall back to the YouTube engine.
-            const t = currentRef.current;
-            if (t) {
-              engineModeRef.current = 'yt';
-              localVideoIdRef.current = null;
-              localUrlRef.current = null;
-              setLocalEngineVideoId(null);
-              try {
-                ytPlayerRef.current.load(t.videoId, isPlayingRef.current);
-              } catch {
-                // ignore
-              }
+            const videoId = localVideoIdRef.current;
+            const resumeAt =
+              pendingAudioSeekRef.current?.videoId === videoId
+                ? pendingAudioSeekRef.current.time
+                : currentTimeRef.current;
+            pendingAudioSeekRef.current = null;
+            engineModeRef.current = 'yt';
+            localVideoIdRef.current = null;
+            localUrlRef.current = null;
+            try {
+              ytPlayerRef.current.load(videoId, isPlayingRef.current, resumeAt);
+            } catch {
+              // ignore
             }
             return;
           }

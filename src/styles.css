@@ -347,11 +347,6 @@ p {
   background: linear-gradient(135deg, #5a1626, #ff6b81);
 }
 
-.lib-icon-downloads {
-  background: linear-gradient(135deg, #9b1c24, #ff8a80);
-  color: #fff;
-}
-
 .lib-text {
   display: flex;
   flex-direction: column;
@@ -576,6 +571,9 @@ p {
 /* ============ Home ============ */
 .hero {
   position: relative;
+  min-height: 300px;
+  display: grid;
+  place-items: center;
   overflow: hidden;
   border-radius: 16px;
   padding: 40px 40px 34px;
@@ -601,6 +599,35 @@ p {
   position: relative;
   z-index: 1;
   max-width: 760px;
+}
+
+.hero-brand-content {
+  width: 100%;
+  max-width: none;
+  display: flex;
+  justify-content: center;
+}
+
+.hero-brand-lockup {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(14px, 3vw, 30px);
+}
+
+.hero-brand-lockup .brand-logo {
+  width: clamp(96px, 15vw, 164px);
+  height: auto;
+  filter: drop-shadow(0 12px 32px rgba(255, 51, 85, 0.28));
+}
+
+.hero-brand-lockup span {
+  font-size: clamp(2.8rem, 7vw, 5.6rem);
+  line-height: 1;
+  font-weight: 900;
+  letter-spacing: -0.075em;
+  color: #fff;
+  text-shadow: 0 8px 38px rgba(255, 51, 85, 0.25);
 }
 
 .hero-badge {
@@ -1189,10 +1216,6 @@ p {
   background: linear-gradient(180deg, #4a1830 0%, #1d1018 62%, var(--panel) 100%);
 }
 
-.list-hero.hero-downloads {
-  background: linear-gradient(180deg, #8a1d2b 0%, #2c1117 62%, var(--panel) 100%);
-}
-
 .list-hero-art {
   width: 168px;
   height: 168px;
@@ -1697,20 +1720,18 @@ p {
 .lyric-line.is-active {
   color: #fff;
   transform: scale(1.03);
-  background-image: linear-gradient(
-    90deg,
-    #fff 0%,
-    #fff var(--fill, 0%),
-    rgba(255, 255, 255, 0.42) var(--fill, 0%),
-    rgba(255, 255, 255, 0.42) 100%
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
 }
 
-.lyric-line.is-active:hover {
-  color: transparent;
+.lyric-word.is-read {
+  color: #fff;
+}
+
+.lyric-word.is-current {
+  color: var(--accent);
+}
+
+.lyric-word.is-upcoming {
+  color: rgba(255, 255, 255, 0.48);
 }
 
 .lyrics-end {
@@ -2282,7 +2303,7 @@ p {
   display: none;
 }
 
-/* ============ Fullscreen player (lyrics + vocal remover) ============ */
+/* ============ Fullscreen lyrics player ============ */
 .np-fullscreen {
   position: fixed;
   inset: 0;
@@ -2399,103 +2420,6 @@ p {
   text-overflow: ellipsis;
 }
 
-.npfs-vocal {
-  padding: 14px;
-  border-radius: 14px;
-  background: rgba(0, 0, 0, 0.28);
-  border: 1px solid rgba(255, 51, 85, 0.22);
-}
-
-.npfs-vocal-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-
-.npfs-vocal-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 0.82rem;
-  font-weight: 800;
-  letter-spacing: 0.01em;
-}
-
-.npfs-vocal-title svg {
-  color: var(--accent);
-}
-
-.npfs-vocal-value {
-  font-size: 0.8rem;
-  font-weight: 800;
-  color: var(--accent);
-  font-variant-numeric: tabular-nums;
-}
-
-.npfs-range {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 6px;
-  border-radius: 999px;
-  outline: none;
-  cursor: pointer;
-  background: linear-gradient(
-    90deg,
-    var(--accent) 0%,
-    var(--accent) var(--fill, 0%),
-    rgba(255, 255, 255, 0.18) var(--fill, 0%),
-    rgba(255, 255, 255, 0.18) 100%
-  );
-}
-
-.npfs-range::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: #fff;
-  border: 3px solid var(--accent);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
-  cursor: pointer;
-}
-
-.npfs-range::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #fff;
-  border: 3px solid var(--accent);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
-  cursor: pointer;
-}
-
-.npfs-range:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.npfs-vocal-scale {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 7px;
-  color: var(--muted);
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-}
-
-.npfs-vocal-hint {
-  margin-top: 10px;
-  color: var(--subdued);
-  font-size: 0.76rem;
-  line-height: 1.5;
-}
-
 .npfs-transport {
   display: flex;
   align-items: center;
@@ -2537,6 +2461,45 @@ p {
   font-size: 0.74rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+.npfs-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+  background: linear-gradient(
+    90deg,
+    var(--accent) 0%,
+    var(--accent) var(--fill, 0%),
+    rgba(255, 255, 255, 0.18) var(--fill, 0%),
+    rgba(255, 255, 255, 0.18) 100%
+  );
+}
+
+.npfs-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid var(--accent);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+
+.npfs-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid var(--accent);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
 }
 
 .npfs-lyrics-wrap {
@@ -2624,7 +2587,6 @@ p {
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas:
       'art meta'
-      'vocal vocal'
       'transport transport'
       'seek seek';
     gap: 10px 14px;
@@ -2643,11 +2605,6 @@ p {
     grid-area: meta;
     text-align: left;
     align-self: center;
-  }
-
-  .npfs-vocal {
-    grid-area: vocal;
-    padding: 12px;
   }
 
   .npfs-transport {
@@ -2684,8 +2641,7 @@ p {
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-areas:
       'art meta transport'
-      'seek seek seek'
-      'vocal vocal vocal';
+      'seek seek seek';
     gap: 8px 10px;
     padding: 9px;
   }
@@ -2710,18 +2666,6 @@ p {
     height: 40px;
   }
 
-  .npfs-vocal {
-    padding: 8px 10px;
-  }
-
-  .npfs-vocal-hint,
-  .npfs-vocal-scale {
-    display: none;
-  }
-
-  .npfs-vocal-head {
-    margin-bottom: 7px;
-  }
 }
 
 /* ============ Responsive ============ */
@@ -2979,6 +2923,20 @@ p {
 @media (max-width: 640px) {
   .hero {
     padding: 24px 18px 22px;
+    min-height: 250px;
+  }
+
+  .hero-brand-lockup {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .hero-brand-lockup .brand-logo {
+    width: 104px;
+  }
+
+  .hero-brand-lockup span {
+    font-size: 3rem;
   }
 
   .hero h1 {

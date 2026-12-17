@@ -1,4 +1,4 @@
-import { Download, Heart, History, Home, Library, ListMusic, Search } from 'lucide-react';
+import { Heart, History, Home, Library, ListMusic, Search } from 'lucide-react';
 import type { View } from '../types';
 import { cx } from '../lib/format';
 import { AlfSoundLogo } from './Brand';
@@ -9,7 +9,6 @@ type Props = {
   likedCount: number;
   recentCount: number;
   queueCount: number;
-  downloadsCount: number;
   offline: boolean;
 };
 
@@ -19,7 +18,6 @@ export function Sidebar({
   likedCount,
   recentCount,
   queueCount,
-  downloadsCount,
   offline,
 }: Props) {
   return (
@@ -54,20 +52,6 @@ export function Sidebar({
       </div>
 
       <div className="lib-list">
-        <button
-          className={cx('lib-item', view === 'downloads' && 'is-active')}
-          onClick={() => onNavigate('downloads')}
-        >
-          <span className="lib-icon lib-icon-downloads">
-            <Download size={18} />
-          </span>
-          <span className="lib-text">
-            <strong>Downloads</strong>
-            <small>
-              {downloadsCount} {downloadsCount === 1 ? 'song' : 'songs'} offline
-            </small>
-          </span>
-        </button>
         <button
           className={cx('lib-item', view === 'liked' && 'is-active')}
           onClick={() => onNavigate('liked')}
@@ -112,22 +96,12 @@ export function Sidebar({
         </button>
       </div>
 
-      <div className="sidebar-tip">
-        {offline ? (
-          <>
-            <strong>You&apos;re offline</strong>
-            <p>Showing your downloaded songs only. Everything you saved plays without a connection.</p>
-          </>
-        ) : (
-          <>
-            <strong>Take your music offline</strong>
-            <p>
-              Download any song with the download button. It is stored on this device and keeps
-              playing with no signal.
-            </p>
-          </>
-        )}
-      </div>
+      {offline && (
+        <div className="sidebar-tip">
+          <strong>You&apos;re offline</strong>
+          <p>Showing your downloaded songs only. Everything you saved plays without a connection.</p>
+        </div>
+      )}
     </aside>
   );
 }

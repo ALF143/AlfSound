@@ -1,16 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, History, Link2, Loader2, MicVocal, Play, WifiOff } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Download, History, MicVocal, Play, WifiOff } from 'lucide-react';
 import type { Track } from '../types';
-import {
-  fetchOEmbed,
-  parseYouTubeId,
-  searchYouTube,
-  trackFromSearchResult,
-  trackFromVideo,
-} from '../lib/youtube';
+import { searchYouTube, trackFromSearchResult } from '../lib/youtube';
 import { cx } from '../lib/format';
 import { Artwork } from './Artwork';
-import { YouTubeIcon } from './Brand';
+import { AlfSoundLogo, YouTubeIcon } from './Brand';
 
 type Props = {
   recent: Track[];
@@ -18,7 +12,7 @@ type Props = {
   offlineTracks: Track[];
   onPlayTrack: (track: Track, list?: Track[]) => void;
   onOpenSearch: (query: string) => void;
-  onNavigate: (view: 'recent' | 'liked' | 'downloads') => void;
+  onNavigate: (view: 'recent' | 'liked') => void;
 };
 
 const CATEGORIES: Array<{ label: string; query: string; color: string }> = [
@@ -79,12 +73,8 @@ export function HomeView({
   onOpenSearch,
   onNavigate,
 }: Props) {
-  const [link, setLink] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
   const [trending, setTrending] = useState<Track[]>([]);
   const [trendingLoading, setTrendingLoading] = useState(true);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (offline) {
@@ -118,47 +108,16 @@ export function HomeView({
 
   const recentTracks = useMemo(() => recent.slice(0, 10), [recent]);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (loading) return;
-    const id = parseYouTubeId(link);
-    if (!id) {
-      setError(
-        'That doesn\u2019t look like a YouTube link. Try youtube.com/watch?v=\u2026, youtu.be/\u2026 or a YouTube Shorts link.',
-      );
-      return;
-    }
-    setError('');
-    setLoading(true);
-    try {
-      const oembed = await fetchOEmbed(id);
-      const track = trackFromVideo(id, oembed);
-      onPlayTrack(track, [track]);
-      setLink('');
-    } catch {
-      const track = trackFromVideo(id, null);
-      onPlayTrack(track, [track]);
-      setLink('');
-    } finally {
-      setLoading(false);
-    }
-  }
-
   return (
     <div className="view home-view">
       <header className="topbar">
         <div className="topbar-title">
           <span className="eyebrow">AlfSound</span>
         </div>
-        {offline ? (
+        {offline && (
           <span className="offline-badge">
             <WifiOff size={14} /> Offline
           </span>
-        ) : (
-          <button className="btn-ghost btn-small" onClick={() => inputRef.current?.focus()}>
-            <Link2 size={16} />
-            Paste link
-          </button>
         )}
       </header>
 
@@ -178,15 +137,10 @@ export function HomeView({
 
             <section className="shelf">
               <div className="shelf-head">
-                <button className="shelf-title" onClick={() => onNavigate('downloads')}>
+                <div className="shelf-title">
                   <Download size={22} />
                   <h2>Downloaded songs</h2>
-                </button>
-                {offlineTracks.length > 0 && (
-                  <button className="shelf-more" onClick={() => onNavigate('downloads')}>
-                    Show all
-                  </button>
-                )}
+                </div>
               </div>
               {offlineTracks.length > 0 ? (
                 <div className="card-row">
@@ -218,55 +172,11 @@ export function HomeView({
           <>
             <section className="hero">
               <div className="hero-glow" aria-hidden="true" />
-              <div className="hero-content">
-                <span className="hero-badge">
-                  <MicVocal size={15} /> Live synced lyrics
-                </span>
-                <h1>
-                  Paste a YouTube link.
-                  <br />
-                  Press play. Sing along.
-                </h1>
-                <p className="hero-sub">
-                  Stream the audio from any YouTube video inside an AlfSound player, with real-time
-                  lyrics that follow every line. Download songs to keep listening offline.
-                </p>
-                <form className="link-form" onSubmit={handleSubmit}>
-                  <div className={cx('link-input-wrap', error && 'has-error')}>
-                    <YouTubeIcon size={22} />
-                    <input
-                      ref={inputRef}
-                      type="text"
-                      inputMode="url"
-                      autoComplete="off"
-                      spellCheck={false}
-                      placeholder="https://www.youtube.com/watch?v=..."
-                      value={link}
-                      onChange={(e) => {
-                        setLink(e.target.value);
-                        if (error) setError('');
-                      }}
-                      aria-label="YouTube link"
-                      aria-invalid={Boolean(error)}
-                    />
-                  </div>
-                  <button className="btn-primary" type="submit" disabled={loading || !link.trim()}>
-                    {loading ? (
-                      <Loader2 size={18} className="spin" />
-                    ) : (
-                      <Play size={18} fill="currentColor" />
-                    )}
-                    {loading ? 'Loading\u2026' : 'Play'}
-                  </button>
-                </form>
-                {error && (
-                  <p className="form-error" role="alert">
-                    {error}
-                  </p>
-                )}
-                <p className="hero-hint">
-                  Works with youtube.com/watch, youtu.be, Shorts and music.youtube.com links.
-                </p>
+              <div className="hero-content hero-brand-content">
+                <div className="hero-brand-lockup" aria-label="AlfSound">
+                  <AlfSoundLogo size={164} />
+                  <span>AlfSound</span>
+                </div>
               </div>
             </section>
 
@@ -325,11 +235,7 @@ export function HomeView({
                   ))}
                 </div>
               ) : (
-                <p className="muted-note">
-                  Trending needs the local search endpoint. Start the app with{' '}
-                  <code>npm run dev</code> and paste a link above — playback and lyrics work
-                  regardless.
-                </p>
+                <p className="muted-note">Trending is unavailable right now. Try again later.</p>
               )}
             </section>
 

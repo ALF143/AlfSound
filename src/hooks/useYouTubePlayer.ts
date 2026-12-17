@@ -6,7 +6,7 @@ import { loadYouTubeApi } from '../lib/youtube';
 export const YT_PLAYER_HOST_ID = 'yt-player-host';
 
 export type YouTubePlayerApi = {
-  load: (videoId: string, autoplay?: boolean) => void;
+  load: (videoId: string, autoplay?: boolean, startSeconds?: number) => void;
   play: () => void;
   pause: () => void;
   seek: (seconds: number) => void;
@@ -34,8 +34,9 @@ export function useYouTubePlayer(events: Events): { ready: boolean; api: YouTube
   const playerRef = useRef<any>(null);
   const readyRef = useRef(false);
   const currentVideoRef = useRef<string | null>(null);
-  const pendingRef = useRef<{ videoId: string; autoplay: boolean } | null>(null);
+  const pendingRef = useRef<{ videoId: string; autoplay: boolean; startSeconds: number } | null>(null);
   const pendingPlayRef = useRef<boolean | null>(null);
+  const switchingRef = useRef<{ videoId: string; startSeconds: number; until: number } | null>(null);
 
   const eventsRef = useRef(events);
   eventsRef.current = events;
@@ -72,11 +73,20 @@ export function useYouTubePlayer(events: Events): { ready: boolean; api: YouTube
                 const p = playerRef.current;
                 if (!p) return;
                 if (currentVideoRef.current === pending.videoId) {
+                  if (pending.startSeconds > 0) p.seekTo(pending.startSeconds, true);
                   if (pending.autoplay) p.playVideo();
                 } else {
                   currentVideoRef.current = pending.videoId;
-                  if (pending.autoplay) p.loadVideoById({ videoId: pending.videoId, startSeconds: 0 });
-                  else p.cueVideoById({ videoId: pending.videoId, startSeconds: 0 });
+                  switchingRef.current = {
+                    videoId: pending.videoId,
+                    startSeconds: pending.startSeconds,
+                    until: performance.now() + 3000,
+                  };
+                  if (pending.autoplay) {
+                    p.loadVideoById({ videoId: pending.videoId, startSeconds: pending.startSeconds });
+                  } else {
+                    p.cueVideoById({ videoId: pending.videoId, startSeconds: pending.startSeconds });
+                  }
                 }
               }
               if (pendingPlayRef.current !== null) {
@@ -88,6 +98,21 @@ export function useYouTubePlayer(events: Events): { ready: boolean; api: YouTube
             },
             onStateChange: (e: any) => {
               if (cancelled) return;
+              const sw = switchingRef.current;
+              if (sw && (e.data === 1 || e.data === 5)) {
+                try {
+                  const loadedId = playerRef.current?.getVideoData?.()?.video_id;
+                  const t = playerRef.current?.getCurrentTime?.();
+                  if (
+                    loadedId === sw.videoId ||
+                    (typeof t === 'number' && Math.abs(t - sw.startSeconds) < 3)
+                  ) {
+                    switchingRef.current = null;
+                  }
+                } catch {
+                  // ignore
+                }
+              }
               eventsRef.current.onStateChange?.(e.data);
               if (e.data === 0) eventsRef.current.onEnded();
             },
@@ -114,15 +139,16 @@ export function useYouTubePlayer(events: Events): { ready: boolean; api: YouTube
     };
   }, []);
 
-  const load = useCallback((videoId: string, autoplay = true) => {
+  const load = useCallback((videoId: string, autoplay = true, startSeconds = 0) => {
+    const start = Math.max(0, startSeconds);
     const p = playerRef.current;
     if (!p || !readyRef.current) {
-      pendingRef.current = { videoId, autoplay };
+      pendingRef.current = { videoId, autoplay, startSeconds: start };
       return;
     }
     if (currentVideoRef.current === videoId) {
       try {
-        p.seekTo(0, true);
+        p.seekTo(start, true);
         if (autoplay) p.playVideo();
         else p.pauseVideo();
       } catch {
@@ -131,9 +157,10 @@ export function useYouTubePlayer(events: Events): { ready: boolean; api: YouTube
       return;
     }
     currentVideoRef.current = videoId;
+    switchingRef.current = { videoId, startSeconds: start, until: performance.now() + 3000 };
     try {
-      if (autoplay) p.loadVideoById({ videoId, startSeconds: 0 });
-      else p.cueVideoById({ videoId, startSeconds: 0 });
+      if (autoplay) p.loadVideoById({ videoId, startSeconds: start });
+      else p.cueVideoById({ videoId, startSeconds: start });
     } catch {
       // ignore
     }
@@ -166,16 +193,39 @@ export function useYouTubePlayer(events: Events): { ready: boolean; api: YouTube
   }, []);
 
   const seek = useCallback((seconds: number) => {
+    const target = Math.max(0, seconds);
+    if (pendingRef.current) {
+      pendingRef.current.startSeconds = target;
+    }
+    if (switchingRef.current) {
+      switchingRef.current.startSeconds = target;
+      switchingRef.current.until = performance.now() + 3000;
+    }
     const p = playerRef.current;
     if (!p || !readyRef.current) return;
     try {
-      p.seekTo(Math.max(0, seconds), true);
+      p.seekTo(target, true);
     } catch {
       // ignore
     }
   }, []);
 
   const getTime = useCallback(() => {
+    const sw = switchingRef.current;
+    if (sw) {
+      if (performance.now() >= sw.until) {
+        switchingRef.current = null;
+      } else {
+        try {
+          const loadedId = playerRef.current?.getVideoData?.()?.video_id;
+          const st = playerRef.current?.getPlayerState?.();
+          if (loadedId && loadedId !== sw.videoId) return sw.startSeconds;
+          if (!loadedId && st !== 1 && st !== 2) return sw.startSeconds;
+        } catch {
+          return sw.startSeconds;
+        }
+      }
+    }
     try {
       const t = playerRef.current?.getCurrentTime?.();
       return typeof t === 'number' && Number.isFinite(t) ? t : 0;
@@ -185,6 +235,15 @@ export function useYouTubePlayer(events: Events): { ready: boolean; api: YouTube
   }, []);
 
   const getDuration = useCallback(() => {
+    const sw = switchingRef.current;
+    if (sw && performance.now() < sw.until) {
+      try {
+        const loadedId = playerRef.current?.getVideoData?.()?.video_id;
+        if (loadedId && loadedId !== sw.videoId) return 0;
+      } catch {
+        return 0;
+      }
+    }
     try {
       const d = playerRef.current?.getDuration?.();
       return typeof d === 'number' && Number.isFinite(d) ? d : 0;
@@ -203,7 +262,10 @@ export function useYouTubePlayer(events: Events): { ready: boolean; api: YouTube
     }
   }, []);
 
-  const getVideoId = useCallback(() => currentVideoRef.current, []);
+  const getVideoId = useCallback(
+    () => currentVideoRef.current ?? pendingRef.current?.videoId ?? null,
+    [],
+  );
 
   const setVolume = useCallback((volume0to100: number) => {
     const p = playerRef.current;

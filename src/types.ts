@@ -64,4 +64,4 @@ export type LyricCandidate = {
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
-export type View = 'home' | 'search' | 'liked' | 'recent' | 'queue' | 'downloads';
+export type View = 'home' | 'search' | 'liked' | 'recent' | 'queue';

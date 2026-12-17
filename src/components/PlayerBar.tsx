@@ -41,6 +41,7 @@ type Props = {
   onNext: () => void;
   onPrev: () => void;
   onSeek: (seconds: number) => void;
+  onSeekPreview?: (seconds: number) => void;
   onVolumeChange: (v: number) => void;
   onToggleMute: () => void;
   onToggleShuffle: () => void;
@@ -69,6 +70,7 @@ export function PlayerBar({
   onNext,
   onPrev,
   onSeek,
+  onSeekPreview,
   onVolumeChange,
   onToggleMute,
   onToggleShuffle,
@@ -203,6 +205,7 @@ export function PlayerBar({
             value={Math.min(currentTime, duration || currentTime)}
             max={duration}
             onSeek={onSeek}
+            onSeekPreview={onSeekPreview}
             ariaLabel="Seek"
             className="seek-bar"
             disabled={!hasTrack}

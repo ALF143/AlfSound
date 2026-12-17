@@ -162,9 +162,9 @@ const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 let ytdlClient: Ytdl | null = null;
 
 /**
- * Server-side audio download endpoint used by the "download for offline" feature.
+ * Server-side audio endpoint for online playback and offline downloads.
  * It resolves a direct audio-only stream for a YouTube video and pipes the bytes
- * back to the browser, which stores the finished file in IndexedDB.
+ * to the browser audio element or IndexedDB download flow.
  */
 function audioDownloadMiddleware(): Connect.NextHandleFunction {
   return async (req, res, next) => {
@@ -204,8 +204,7 @@ function audioDownloadMiddleware(): Connect.NextHandleFunction {
         quality: Quality.HighestAudio,
       });
 
-      // Support HTTP Range requests so the audio element can stream and seek online
-      // (and be processed by the Web Audio vocal remover).
+      // Support HTTP Range requests so the audio element can stream and seek online.
       const total = format.contentLength ? Number(format.contentLength) : undefined;
       let start: number | undefined;
       let end: number | undefined;

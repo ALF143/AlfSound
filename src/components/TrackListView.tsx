@@ -15,7 +15,7 @@ import type { Track } from '../types';
 import { cx, formatTime } from '../lib/format';
 import { Artwork } from './Artwork';
 
-type Kind = 'liked' | 'recent' | 'queue' | 'downloads';
+type Kind = 'liked' | 'recent' | 'queue';
 
 type Props = {
   kind: Kind;
@@ -45,17 +45,11 @@ const HEAD: Record<Kind, { title: string; cls: string; blurb: string }> = {
     blurb: 'Pick up where you left off.',
   },
   queue: { title: 'Queue', cls: 'hero-queue', blurb: 'Up next in your listening session.' },
-  downloads: {
-    title: 'Downloads',
-    cls: 'hero-downloads',
-    blurb: 'Saved on this device — ready to play with no signal.',
-  },
 };
 
 function HeadIcon({ kind, size = 64 }: { kind: Kind; size?: number }) {
   if (kind === 'liked') return <Heart size={size} fill="currentColor" />;
   if (kind === 'recent') return <History size={size} />;
-  if (kind === 'downloads') return <Download size={size} />;
   return <ListMusic size={size} />;
 }
 
@@ -88,7 +82,7 @@ export function TrackListView({
           <HeadIcon kind={kind} />
         </div>
         <div className="list-hero-text">
-          <span className="eyebrow">{kind === 'downloads' ? 'Offline' : 'Collection'}</span>
+          <span className="eyebrow">Collection</span>
           <h1>{head.title}</h1>
           <p>
             {head.blurb}{' '}
@@ -146,7 +140,7 @@ export function TrackListView({
                 <h2>{offline ? 'No downloaded songs in the queue' : 'Your queue is empty'}</h2>
                 <p>
                   {offline
-                    ? 'You are offline, so only downloaded songs are shown. Add downloaded songs from your Downloads.'
+                    ? 'You are offline, so only downloaded songs are shown. Add downloaded songs from Home or Search.'
                     : 'Play a song or use the \u201cadd to queue\u201d button on search results.'}
                 </p>
                 <div className="empty-actions">
@@ -158,23 +152,6 @@ export function TrackListView({
                       <Search size={16} /> Search YouTube
                     </button>
                   )}
-                </div>
-              </>
-            )}
-            {kind === 'downloads' && (
-              <>
-                <h2>No downloads yet</h2>
-                <p>
-                  Tap the download icon on any song — in Search, your library or the player bar — to
-                  save it on this device for offline listening.
-                </p>
-                <div className="empty-actions">
-                  <button className="btn-primary" onClick={onGoHome}>
-                    <Play size={16} fill="currentColor" /> Find music
-                  </button>
-                  <button className="btn-secondary" onClick={onGoSearch}>
-                    <Search size={16} /> Search YouTube
-                  </button>
                 </div>
               </>
             )}
@@ -286,7 +263,7 @@ export function TrackListView({
                           <ListPlus size={18} />
                         </button>
                       )}
-                      {kind !== 'queue' && kind !== 'downloads' && (
+                      {kind !== 'queue' && (
                         <button
                           className={cx(
                             'icon-btn download-btn',
@@ -318,16 +295,6 @@ export function TrackListView({
                           ) : (
                             <Download size={17} />
                           )}
-                        </button>
-                      )}
-                      {kind === 'downloads' && (
-                        <button
-                          className="icon-btn danger-hover"
-                          onClick={() => onRemoveDownload(t)}
-                          aria-label={`Remove ${t.title} download`}
-                          title="Remove download"
-                        >
-                          <Trash2 size={17} />
                         </button>
                       )}
                       {kind === 'queue' && (

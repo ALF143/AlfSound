@@ -5,6 +5,7 @@ type Props = {
   value: number;
   max: number;
   onSeek: (value: number) => void;
+  onSeekPreview?: (value: number) => void;
   ariaLabel: string;
   className?: string;
   disabled?: boolean;
@@ -20,6 +21,7 @@ export function ProgressBar({
   value,
   max,
   onSeek,
+  onSeekPreview,
   ariaLabel,
   className,
   disabled,
@@ -52,14 +54,16 @@ export function ProgressBar({
     draggingRef.current = true;
     const v = valueFromEvent(e.clientX);
     setDragValue(v);
-    onSeek(v);
+    if (onSeekPreview) onSeekPreview(v);
+    else onSeek(v);
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!draggingRef.current) return;
     const v = valueFromEvent(e.clientX);
     setDragValue(v);
-    onSeek(v);
+    if (onSeekPreview) onSeekPreview(v);
+    else onSeek(v);
   };
 
   const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {

@@ -28,9 +28,6 @@ type Props = {
   isPlaying: boolean;
   liked: boolean;
   isOpen: boolean;
-  vocalReduction: number;
-  vocalSupported: boolean;
-  onVocalChange: (value: number) => void;
   onTogglePlay: () => void;
   onNext: () => void;
   onPrev: () => void;
@@ -97,20 +94,39 @@ function SyncedLyrics({
     <div className="lyrics-window" aria-live="off">
       {windowLines.map(({ line, index: i }) => {
         const state = i === activeIndex ? 'active' : i < activeIndex ? 'past' : 'upcoming';
+        const wordParts = line.text.match(/\s+|[^\s]+/g) ?? [line.text];
+        const totalCharacters = Math.max(1, line.text.length);
+        let usedCharacters = 0;
         return (
           <button
             key={`${line.time}-${i}`}
             type="button"
             className={cx('lyric-line', `is-${state}`)}
-            style={
-              state === 'active'
-                ? ({ '--fill': `${(activeFill * 100).toFixed(1)}%` } as React.CSSProperties)
-                : undefined
-            }
             onClick={() => onSeekTime(line.time)}
             title={`Jump to ${formatTime(line.time)}`}
           >
-            {line.text}
+            {state === 'active'
+              ? wordParts.map((part, partIndex) => {
+                  if (/^\s+$/.test(part)) {
+                    usedCharacters += part.length;
+                    return part;
+                  }
+                  const wordStart = usedCharacters / totalCharacters;
+                  usedCharacters += part.length;
+                  const wordEnd = usedCharacters / totalCharacters;
+                  const wordState =
+                    activeFill >= wordEnd
+                      ? 'is-read'
+                      : activeFill >= wordStart
+                        ? 'is-current'
+                        : 'is-upcoming';
+                  return (
+                    <span className={`lyric-word ${wordState}`} key={partIndex}>
+                      {part}
+                    </span>
+                  );
+                })
+              : line.text}
           </button>
         );
       })}
@@ -226,9 +242,6 @@ export function NowPlaying({
   isPlaying,
   liked,
   isOpen,
-  vocalReduction,
-  vocalSupported,
-  onVocalChange,
   onTogglePlay,
   onNext,
   onPrev,
@@ -349,7 +362,6 @@ export function NowPlaying({
     }
   };
 
-  const vocalPct = Math.round(clamp(vocalReduction, 0, 1) * 100);
   const progressPct = duration > 0 ? clamp(currentTime / duration, 0, 1) * 100 : 0;
 
   return (
@@ -373,7 +385,7 @@ export function NowPlaying({
                 className="icon-btn np-expand"
                 onClick={() => setFullscreen(true)}
                 aria-label="Open fullscreen player"
-                title="Fullscreen lyrics & vocal remover"
+                title="Fullscreen lyrics"
               >
                 <Maximize2 size={17} />
               </button>
@@ -421,6 +433,7 @@ export function NowPlaying({
             </div>
 
             <LyricsBody
+              key={track.id}
               lyrics={lyrics}
               currentTime={currentTime}
               onSeekTime={onSeekTime}
@@ -558,36 +571,6 @@ export function NowPlaying({
                 <p title={track.artist}>{track.artist}</p>
               </div>
 
-              <div className="npfs-vocal">
-                <div className="npfs-vocal-head">
-                  <span className="npfs-vocal-title">
-                    <MicVocal size={17} /> Vocal remover
-                  </span>
-                  <span className="npfs-vocal-value">{vocalPct}%</span>
-                </div>
-                <input
-                  className="npfs-range"
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={1}
-                  value={vocalPct}
-                  disabled={!vocalSupported}
-                  onChange={(e) => onVocalChange(Number(e.target.value) / 100)}
-                  aria-label="Vocal removal amount"
-                  style={{ '--fill': `${vocalPct}%` } as React.CSSProperties}
-                />
-                <div className="npfs-vocal-scale">
-                  <span>Original</span>
-                  <span>Instrumental</span>
-                </div>
-                <p className="npfs-vocal-hint">
-                  {vocalSupported
-                    ? 'Slide right to lower the singer\u2019s voice. At 100% (Instrumental) center vocals are removed while the bass and stereo instruments stay. 0% is the exact original track. Headphones recommended.'
-                    : 'Vocal remover needs a connection or a downloaded song. Download this song while online, then use the slider offline too.'}
-                </p>
-              </div>
-
               <div className="npfs-transport">
                 <button className="icon-btn" onClick={onPrev} aria-label="Previous track">
                   <SkipBack size={24} fill="currentColor" />
@@ -631,6 +614,7 @@ export function NowPlaying({
                 <span>{lyrics.status === 'synced' ? 'Live synced lyrics' : 'Lyrics'}</span>
               </div>
               <LyricsBody
+                key={track.id}
                 lyrics={lyrics}
                 currentTime={currentTime}
                 onSeekTime={onSeekTime}
